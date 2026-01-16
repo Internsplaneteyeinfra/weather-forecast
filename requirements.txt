@@ -1,0 +1,9 @@
+fastapi
+
+uvicorn
+
+httpx
+
+cachetools
+
+Pillow

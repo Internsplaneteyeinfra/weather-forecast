@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Weather Visualization Test</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+
+  <style>
+    body { margin: 0; font-family: Arial, sans-serif; }
+    #map { height: 100vh; width: 100%; }
+
+    .panel {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 10px;
+      width: 220px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    }
+
+    select {
+      width: 100%;
+      padding: 6px;
+      margin-top: 5px;
+    }
+
+    .info-box {
+      position: absolute;
+      bottom: 20px;
+      left: 10px;
+      z-index: 1000;
+      background: white;
+      padding: 10px;
+      width: 260px;
+      border-radius: 8px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+      display: none;
+    }
+  </style>
+</head>
+
+<body>
+
+<div class="panel">
+  <b>Weather Layer</b>
+  <select id="layerSelect">
+    <option value="temperature">Temperature</option>
+    <option value="humidity">Humidity</option>
+    <option value="rainfall">Rainfall</option>
+    <option value="wind">Wind</option>
+  </select>
+</div>
+
+<div id="infoBox" class="info-box"></div>
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+const BACKEND = "http://localhost:8007";
+
+const map = L.map("map");
+
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: "© OpenStreetMap"
+}).addTo(map);
+
+let weatherLayer, villageLayer, regionLayer;
+
+/* ---------------- LOAD REGION (Taluka Highlight) ---------------- */
+async function loadRegion() {
+  const res = await fetch(`${BACKEND}/weather/region`);
+  const data = await res.json();
+
+  if (!data.polygon || data.polygon.length === 0) return;
+
+  const latlngs = data.polygon.map(p => [p[0], p[1]]);
+
+  regionLayer = L.polygon(latlngs, {
+    color: "#000000",
+    weight: 3,
+    fill: false
+  }).addTo(map);
+
+  map.fitBounds(regionLayer.getBounds());
+}
+
+/* ---------------- WEATHER TILES ---------------- */
+async function loadWeatherLayer(type) {
+  const res = await fetch(`${BACKEND}/weather/tile-url?type=${type}`);
+  const cfg = await res.json();
+
+  if (weatherLayer) map.removeLayer(weatherLayer);
+
+  weatherLayer = L.tileLayer(cfg.tile_url, {
+    opacity: cfg.opacity,
+    tileSize: 256
+  }).addTo(map);
+}
+
+/* ---------------- LOAD VILLAGES (AUTO) ---------------- */
+async function loadVillages() {
+  const res = await fetch(`${BACKEND}/weather/villages`);
+  const data = await res.json();
+
+  villageLayer = L.layerGroup();
+
+  data.villages.forEach(v => {
+    if (!v.center) return;
+
+    const marker = L.circleMarker(v.center, {
+      radius: 6,
+      color: "#000",
+      fillColor: "#ffcc00",
+      fillOpacity: 1
+    });
+
+    marker.on("click", () => {
+      const box = document.getElementById("infoBox");
+      box.innerHTML = `
+        <b>${v.name}</b><br/>
+        🌡 ${v.weather.temperature_c} °C<br/>
+        💧 ${v.weather.humidity} %<br/>
+        🌬 ${v.weather.wind_kph} km/h<br/>
+        🌧 ${v.weather.precip_mm} mm
+      `;
+      box.style.display = "block";
+    });
+
+    marker.addTo(villageLayer);
+  });
+
+  villageLayer.addTo(map);
+}
+
+/* ---------------- EVENTS ---------------- */
+document.getElementById("layerSelect").addEventListener("change", e => {
+  loadWeatherLayer(e.target.value);
+});
+
+/* ---------------- INIT ---------------- */
+(async function init() {
+  await loadRegion();                 // highlight taluka
+  await loadWeatherLayer("temperature"); // auto temperature
+  await loadVillages();               // auto villages
+})();
+</script>
+
+</body>
+</html>
